@@ -6,9 +6,12 @@ export default function RootLayout() {
   return (
     <>
       <StatusBar style="dark" />
+
       <Stack screenOptions={{ headerTintColor: colors.primary }}>
+        
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+
       </Stack>
     </>
   );

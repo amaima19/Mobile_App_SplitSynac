@@ -62,6 +62,7 @@ export default function GroupDetailsScreen() {
               <EmptyState message="No expenses yet. Tap Add Expense." />
             ) : (
               expenses.map((e) => (
+
                 <View key={e.id} style={styles.card}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>{e.title}</Text>
@@ -71,6 +72,7 @@ export default function GroupDetailsScreen() {
                   </View>
                   <Text style={styles.amount}>{formatRs(e.amount)}</Text>
                 </View>
+                
               ))
             )}
             <PrimaryButton

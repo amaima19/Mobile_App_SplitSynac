@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
-import { View, Text, ScrollView, StyleSheet } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import PrimaryButton from '../components/PrimaryButton';
+import { useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import EmptyState from '../components/EmptyState';
+import PrimaryButton from '../components/PrimaryButton';
+import { expenses as allExpenses, findGroup, getUserName } from '../data/dummyData';
 import { colors } from '../theme';
-import { findGroup, expenses as allExpenses, getUserName } from '../data/dummyData';
 import { computeBalances, computeSettlements, formatRs } from '../utils/settlement';
 
 export default function SettleUpScreen() {
@@ -17,6 +17,7 @@ export default function SettleUpScreen() {
   const keyOf = (p) => `${p.from}-${p.to}`;
   const allPaid = payments.length > 0 && payments.every((p) => paid.includes(keyOf(p)));
 
+  
   return (
     <ScrollView style={styles.container} contentContainerStyle={{ padding: 16 }}>
       <Stack.Screen options={{ title: 'Settle Up' }} />

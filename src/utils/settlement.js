@@ -10,17 +10,26 @@ export function splitEqually(amount, memberIds) {
   return shares;
 }
 
-// Net balance = total paid - total share. Positive = gets back, negative = owes.
-export function computeBalances(memberIds, expenses) {
+// Net balance = total paid - total share, adjusted by recorded payments.
+// Positive = gets back, negative = owes.
+export function computeBalances(memberIds, expenses, settlements = []) {
   const balances = {};
   memberIds.forEach((id) => (balances[id] = 0));
+
   expenses.forEach((e) => {
-    balances[e.paidBy] = (balances[e.paidBy] ?? 0) + e.amount;
-    const shares = splitEqually(e.amount, e.sharedBy);
+    balances[e.paid_by] = (balances[e.paid_by] || 0) + e.amount;
+    const shares = splitEqually(e.amount, e.shared_by);
     Object.keys(shares).forEach((id) => {
-      balances[id] = (balances[id] ?? 0) - shares[id];
+      balances[id] = (balances[id] || 0) - shares[id];
     });
   });
+
+  // a recorded payment: the payer has paid more, the receiver has received more
+  settlements.forEach((s) => {
+    balances[s.from_user] = (balances[s.from_user] || 0) + s.amount;
+    balances[s.to_user] = (balances[s.to_user] || 0) - s.amount;
+  });
+
   return balances;
 }
 

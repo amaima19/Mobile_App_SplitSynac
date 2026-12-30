@@ -3,22 +3,31 @@ import { View, Text, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import PrimaryButton from '../../components/PrimaryButton';
 import { colors } from '../../theme';
-import { currentUserId, getUser } from '../../data/dummyData';
+import { supabase } from '../../lib/supabase';
+import { useAuth } from '../../context/AuthContext';
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const user = getUser(currentUserId);
+  const { profile, session } = useAuth();
+
+  const name = profile ? profile.name : '';
+  const email = profile ? profile.email : session ? session.user.email : '';
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    router.replace('/');
+  };
 
   return (
     <View style={styles.container}>
       <View style={styles.avatar}>
-        <Text style={styles.avatarText}>{user?.name.charAt(0)}</Text>
+        <Text style={styles.avatarText}>{name ? name.charAt(0).toUpperCase() : '?'}</Text>
       </View>
-      <Text style={styles.name}>{user?.name}</Text>
-      <Text style={styles.email}>{user?.email}</Text>
+      <Text style={styles.name}>{name}</Text>
+      <Text style={styles.email}>{email}</Text>
       <PrimaryButton
         title="Logout"
-        onPress={() => router.replace('/')}
+        onPress={handleLogout}
         style={{ marginTop: 32, alignSelf: 'stretch' }}
       />
     </View>

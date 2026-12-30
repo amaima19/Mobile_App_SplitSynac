@@ -1,6 +1,6 @@
 import React from 'react';
 import { TouchableOpacity, Text, StyleSheet } from 'react-native';
-import { colors } from '../theme';
+import { colors } from '../the\me';
 
 export default function PrimaryButton({ title, onPress, variant = 'filled', style }) {
   const outline = variant === 'outline';

@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
-import {
-  View, Text, TextInput, ScrollView, TouchableOpacity, Alert, StyleSheet,
-} from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, TextInput, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import PrimaryButton from '../components/PrimaryButton';
+import Loading from '../components/Loading';
+import ErrorState from '../components/ErrorState';
 import { colors } from '../theme';
-import { findGroup, currentUserId, getUserName } from '../data/dummyData';
+import { supabase } from '../lib/supabase';
+import { useAuth } from '../context/AuthContext';
+import { fetchGroupData } from '../lib/groupData';
 import { formatRs } from '../utils/settlement';
 
 function Chip({ label, selected, onPress }) {
@@ -18,15 +20,36 @@ function Chip({ label, selected, onPress }) {
 
 export default function AddExpenseScreen() {
   const router = useRouter();
-  const { groupId, name } = useLocalSearchParams();
-  const group = findGroup(groupId, name);
+  const { userId } = useAuth();
+  const { groupId } = useLocalSearchParams();
+
+  const [members, setMembers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [paidBy, setPaidBy] = useState(currentUserId);
-  const [sharedBy, setSharedBy] = useState(group.members);
+  const [paidBy, setPaidBy] = useState(userId);
+  const [sharedBy, setSharedBy] = useState([]);
   const [error, setError] = useState('');
+
+  const loadMembers = async () => {
+    try {
+      const result = await fetchGroupData(groupId);
+      setMembers(result.members);
+      setSharedBy(result.members.map((m) => m.id)); // everyone shares by default
+      setFailed(false);
+    } catch (e) {
+      setFailed(true);
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    loadMembers();
+  }, [groupId]);
 
   const toggleShare = (id) =>
     setSharedBy(sharedBy.includes(id) ? sharedBy.filter((x) => x !== id) : [...sharedBy, id]);
@@ -34,16 +57,50 @@ export default function AddExpenseScreen() {
   const amountPaisa = Math.round((parseFloat(amount) || 0) * 100);
   const perPerson = sharedBy.length ? amountPaisa / sharedBy.length : 0;
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (saving) return;
     if (!title.trim()) return setError('Please enter a title.');
     if (!(amountPaisa > 0)) return setError('Please enter a valid amount.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setError('Date must look like 2026-12-30.');
     if (sharedBy.length === 0) return setError('Select at least one member to share the cost.');
     setError('');
-    // Static version: nothing is saved yet (Firestore write comes later)
-    Alert.alert('Expense added', `"${title.trim()}" for ${formatRs(amountPaisa)} (demo only).`, [
-      { text: 'OK', onPress: () => router.back() },
-    ]);
+    setSaving(true);
+
+    const { error: saveError } = await supabase.from('expenses').insert({
+      group_id: groupId,
+      title: title.trim(),
+      amount: amountPaisa,
+      date,
+      paid_by: paidBy,
+      shared_by: sharedBy,
+    });
+    setSaving(false);
+
+    if (saveError) return setError('Could not save the expense. Check your internet and try again.');
+    router.back(); // other members see it instantly through real-time
   };
+
+  if (loading) {
+    return (
+      <View style={styles.container}>
+        <Stack.Screen options={{ title: 'Add Expense' }} />
+        <Loading />
+      </View>
+    );
+  }
+  if (failed) {
+    return (
+      <View style={styles.container}>
+        <Stack.Screen options={{ title: 'Add Expense' }} />
+        <ErrorState
+          onRetry={() => {
+            setLoading(true);
+            loadMembers();
+          }}
+        />
+      </View>
+    );
+  }
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={{ padding: 16 }}>
@@ -71,19 +128,19 @@ export default function AddExpenseScreen() {
 
       <Text style={styles.label}>Paid by</Text>
       <View style={styles.chipRow}>
-        {group.members.map((id) => (
-          <Chip key={id} label={getUserName(id)} selected={paidBy === id} onPress={() => setPaidBy(id)} />
+        {members.map((m) => (
+          <Chip key={m.id} label={m.name} selected={paidBy === m.id} onPress={() => setPaidBy(m.id)} />
         ))}
       </View>
 
       <Text style={styles.label}>Shared by (equal split)</Text>
       <View style={styles.chipRow}>
-        {group.members.map((id) => (
+        {members.map((m) => (
           <Chip
-            key={id}
-            label={getUserName(id)}
-            selected={sharedBy.includes(id)}
-            onPress={() => toggleShare(id)}
+            key={m.id}
+            label={m.name}
+            selected={sharedBy.includes(m.id)}
+            onPress={() => toggleShare(m.id)}
           />
         ))}
       </View>
@@ -94,7 +151,11 @@ export default function AddExpenseScreen() {
 
       {!!error && <Text style={styles.error}>{error}</Text>}
 
-      <PrimaryButton title="Save Expense" onPress={handleSave} style={{ marginTop: 20 }} />
+      <PrimaryButton
+        title={saving ? 'Saving…' : 'Save Expense'}
+        onPress={handleSave}
+        style={{ marginTop: 20 }}
+      />
     </ScrollView>
   );
 }

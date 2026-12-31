@@ -1,40 +1,115 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import PrimaryButton from '../../components/PrimaryButton';
 import EmptyState from '../../components/EmptyState';
 import BalanceBadge from '../../components/BalanceBadge';
 import InputModal from '../../components/InputModal';
+import Loading from '../../components/Loading';
+import ErrorState from '../../components/ErrorState';
 import { colors } from '../../theme';
-import {
-  findGroup, expenses as allExpenses, users, currentUserId, getUser, getUserName,
-} from '../../data/dummyData';
+import { supabase } from '../../lib/supabase';
+import { useAuth } from '../../context/AuthContext';
+import { fetchGroupData, nameOf } from '../../lib/groupData';
 import { computeBalances, formatRs } from '../../utils/settlement';
 
 const TABS = ['Expenses', 'Balances', 'Members'];
 
 export default function GroupDetailsScreen() {
   const router = useRouter();
+  const { userId } = useAuth();
   const { id, name } = useLocalSearchParams();
-  const group = findGroup(id, name);
 
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState('Expenses');
-  const [memberIds, setMemberIds] = useState(group.members);
   const [showAdd, setShowAdd] = useState(false);
   const [error, setError] = useState('');
 
-  const expenses = allExpenses.filter((e) => e.groupId === id);
-  const balances = computeBalances(memberIds, expenses);
-  const total = expenses.reduce((sum, e) => sum + e.amount, 0);
-  const isCreator = group.createdBy === currentUserId;
+  const load = useCallback(async () => {
+    try {
+      const result = await fetchGroupData(id);
+      setData(result);
+      setFailed(false);
+    } catch (e) {
+      setFailed(true);
+    }
+    setLoading(false);
+  }, [id]);
 
-  const handleAddMember = (email) => {
-    const found = users.find((u) => u.email.toLowerCase() === email.toLowerCase());
+  // reload when the screen comes back into view (for example after Add Expense)
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
+
+  // real-time: reload whenever another member changes this group's data
+  useEffect(() => {
+    const channel = supabase
+      .channel('group-details-' + id)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'expenses', filter: `group_id=eq.${id}` }, load)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'settlements', filter: `group_id=eq.${id}` }, load)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'group_members', filter: `group_id=eq.${id}` }, load)
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [id, load]);
+
+  const retry = () => {
+    setLoading(true);
+    setFailed(false);
+    load();
+  };
+
+  const title = data ? data.group.name : name || 'Group';
+
+  if (loading) {
+    return (
+      <View style={styles.container}>
+        <Stack.Screen options={{ title }} />
+        <Loading />
+      </View>
+    );
+  }
+  if (failed || !data) {
+    return (
+      <View style={styles.container}>
+        <Stack.Screen options={{ title }} />
+        <ErrorState onRetry={retry} />
+      </View>
+    );
+  }
+
+  const { group, members, expenses, settlements } = data;
+  const memberIds = members.map((m) => m.id);
+  const balances = computeBalances(memberIds, expenses, settlements);
+  const total = expenses.reduce((sum, e) => sum + e.amount, 0);
+  const isCreator = group.created_by === userId;
+
+  const handleAddMember = async (email) => {
+    const clean = email.trim().toLowerCase();
+    if (!clean) return setError('Please enter an email.');
+
+    const { data: found, error: searchError } = await supabase
+      .from('profiles')
+      .select('id')
+      .eq('email', clean)
+      .maybeSingle();
+    if (searchError) return setError('Could not search. Check your internet and try again.');
     if (!found) return setError('No user found with this email');
     if (memberIds.includes(found.id)) return setError('This user is already in the group');
-    setMemberIds([...memberIds, found.id]);
+
+    const { error: insertError } = await supabase
+      .from('group_members')
+      .insert({ group_id: id, user_id: found.id });
+    if (insertError) return setError('Could not add the member. Try again.');
+
     setError('');
     setShowAdd(false);
+    load();
   };
 
   return (
@@ -62,17 +137,15 @@ export default function GroupDetailsScreen() {
               <EmptyState message="No expenses yet. Tap Add Expense." />
             ) : (
               expenses.map((e) => (
-
                 <View key={e.id} style={styles.card}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>{e.title}</Text>
                     <Text style={styles.sub}>
-                      Paid by {getUserName(e.paidBy)} • {e.date}
+                      Paid by {nameOf(members, e.paid_by)} • {e.date}
                     </Text>
                   </View>
                   <Text style={styles.amount}>{formatRs(e.amount)}</Text>
                 </View>
-                
               ))
             )}
             <PrimaryButton
@@ -92,13 +165,13 @@ export default function GroupDetailsScreen() {
               <Text style={styles.totalLabel}>Total group spending</Text>
               <Text style={styles.totalValue}>{formatRs(total)}</Text>
             </View>
-            {memberIds.map((mid) => (
-              <View key={mid} style={styles.card}>
+            {members.map((m) => (
+              <View key={m.id} style={styles.card}>
                 <Text style={[styles.cardTitle, { flex: 1 }]}>
-                  {getUserName(mid)}
-                  {mid === currentUserId ? ' (You)' : ''}
+                  {m.name}
+                  {m.id === userId ? ' (You)' : ''}
                 </Text>
-                <BalanceBadge balance={balances[mid] ?? 0} />
+                <BalanceBadge balance={balances[m.id] ?? 0} />
               </View>
             ))}
             <PrimaryButton
@@ -114,13 +187,13 @@ export default function GroupDetailsScreen() {
         {/* MEMBERS */}
         {tab === 'Members' && (
           <>
-            {memberIds.map((mid) => (
-              <View key={mid} style={styles.card}>
+            {members.map((m) => (
+              <View key={m.id} style={styles.card}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>{getUserName(mid)}</Text>
-                  <Text style={styles.sub}>{getUser(mid)?.email}</Text>
+                  <Text style={styles.cardTitle}>{m.name}</Text>
+                  <Text style={styles.sub}>{m.email}</Text>
                 </View>
-                {mid === group.createdBy && <Text style={styles.creator}>Creator</Text>}
+                {m.id === group.created_by && <Text style={styles.creator}>Creator</Text>}
               </View>
             ))}
             {isCreator && (

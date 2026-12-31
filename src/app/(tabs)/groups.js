@@ -1,36 +1,81 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import EmptyState from '../../components/EmptyState';
 import BalanceBadge from '../../components/BalanceBadge';
 import InputModal from '../../components/InputModal';
+import Loading from '../../components/Loading';
+import ErrorState from '../../components/ErrorState';
 import { colors } from '../../theme';
-import { groups as initialGroups, expenses, currentUserId } from '../../data/dummyData';
+import { supabase } from '../../lib/supabase';
+import { useAuth } from '../../context/AuthContext';
 import { computeBalances } from '../../utils/settlement';
 
 export default function GroupsScreen() {
   const router = useRouter();
-  const [groups, setGroups] = useState(
-    initialGroups.filter((g) => g.members.includes(currentUserId))
-  );
+  const { userId } = useAuth();
+
+  const [groups, setGroups] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [error, setError] = useState('');
 
-  const handleCreate = (name) => {
+  // one query: my groups with their members, expenses and payments
+  const load = useCallback(async () => {
+    const { data, error: loadError } = await supabase
+      .from('groups')
+      .select('id, name, created_by, group_members(user_id), expenses(*), settlements(*)')
+      .order('created_at', { ascending: false });
+    if (loadError) {
+      setFailed(true);
+    } else {
+      setGroups(data);
+      setFailed(false);
+    }
+    setLoading(false);
+  }, []);
+
+  // reload every time this screen comes into view
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
+
+  const retry = () => {
+    setLoading(true);
+    setFailed(false);
+    load();
+  };
+
+  const handleCreate = async (name) => {
     if (!name) return setError('Please enter a group name.');
-    setGroups([
-      ...groups,
-      { id: 'g' + Date.now(), name, createdBy: currentUserId, members: [currentUserId] },
-    ]);
+    const { data: group, error: groupError } = await supabase
+      .from('groups')
+      .insert({ name, created_by: userId })
+      .select()
+      .single();
+    if (groupError) return setError('Could not create the group. Try again.');
+
+    const { error: memberError } = await supabase
+      .from('group_members')
+      .insert({ group_id: group.id, user_id: userId });
+    if (memberError) return setError('Could not add you to the group. Try again.');
+
     setError('');
     setShowCreate(false);
+    load();
   };
 
   const myBalance = (group) => {
-    const groupExpenses = expenses.filter((e) => e.groupId === group.id);
-    return computeBalances(group.members, groupExpenses)[currentUserId] ?? 0;
+    const memberIds = group.group_members.map((m) => m.user_id);
+    return computeBalances(memberIds, group.expenses, group.settlements)[userId] ?? 0;
   };
+
+  if (loading) return <Loading />;
+  if (failed) return <ErrorState onRetry={retry} />;
 
   return (
     <View style={styles.container}>
@@ -51,7 +96,7 @@ export default function GroupsScreen() {
           >
             <View style={{ flex: 1 }}>
               <Text style={styles.groupName}>{item.name}</Text>
-              <Text style={styles.members}>{item.members.length} members</Text>
+              <Text style={styles.members}>{item.group_members.length} members</Text>
             </View>
             <BalanceBadge balance={myBalance(item)} />
           </TouchableOpacity>

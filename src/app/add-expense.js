@@ -1,13 +1,13 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, TextInput, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import PrimaryButton from '../components/PrimaryButton';
-import Loading from '../components/Loading';
+import { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import ErrorState from '../components/ErrorState';
-import { colors } from '../theme';
-import { supabase } from '../lib/supabase';
+import Loading from '../components/Loading';
+import PrimaryButton from '../components/PrimaryButton';
 import { useAuth } from '../context/AuthContext';
 import { fetchGroupData } from '../lib/groupData';
+import { supabase } from '../lib/supabase';
+import { colors } from '../theme';
 import { formatRs } from '../utils/settlement';
 
 function Chip({ label, selected, onPress }) {
@@ -54,13 +54,29 @@ export default function AddExpenseScreen() {
   const toggleShare = (id) =>
     setSharedBy(sharedBy.includes(id) ? sharedBy.filter((x) => x !== id) : [...sharedBy, id]);
 
-  const amountPaisa = Math.round((parseFloat(amount) || 0) * 100);
-  const perPerson = sharedBy.length ? amountPaisa / sharedBy.length : 0;
+  // amount must be a whole number of rupees (digits only)
+  const isWholeNumber = /^\d+$/.test(amount.trim());
+  const amountRs = isWholeNumber ? parseInt(amount.trim(), 10) : 0;
+
+  // equal split preview: the leftover rupees go one each to the first members
+  let preview = '';
+  if (amountRs > 0 && sharedBy.length > 0) {
+    const base = Math.floor(amountRs / sharedBy.length);
+    const extra = amountRs - base * sharedBy.length;
+    preview =
+      extra === 0
+        ? `Each person pays ${formatRs(base)}`
+        : `Each person pays ${formatRs(base)}, ${
+            extra === 1 ? 'one member pays' : `${extra} members pay`
+          } ${formatRs(base + 1)}`;
+  }
 
   const handleSave = async () => {
     if (saving) return;
     if (!title.trim()) return setError('Please enter a title.');
-    if (!(amountPaisa > 0)) return setError('Please enter a valid amount.');
+    if (!amount.trim()) return setError('Please enter an amount.');
+    if (!isWholeNumber) return setError('Amount must be a whole number of rupees (no decimals).');
+    if (!(amountRs > 0)) return setError('Please enter a valid amount.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setError('Date must look like 2026-12-30.');
     if (sharedBy.length === 0) return setError('Select at least one member to share the cost.');
     setError('');
@@ -69,7 +85,7 @@ export default function AddExpenseScreen() {
     const { error: saveError } = await supabase.from('expenses').insert({
       group_id: groupId,
       title: title.trim(),
-      amount: amountPaisa,
+      amount: amountRs, // whole rupees
       date,
       paid_by: paidBy,
       shared_by: sharedBy,
@@ -114,13 +130,13 @@ export default function AddExpenseScreen() {
         onChangeText={setTitle}
       />
 
-      <Text style={styles.label}>Amount (Rs)</Text>
+      <Text style={styles.label}>Amount (Rs, whole rupees)</Text>
       <TextInput
         style={styles.input}
         placeholder="0"
         value={amount}
         onChangeText={setAmount}
-        keyboardType="numeric"
+        keyboardType="number-pad"
       />
 
       <Text style={styles.label}>Date (YYYY-MM-DD)</Text>
@@ -145,9 +161,7 @@ export default function AddExpenseScreen() {
         ))}
       </View>
 
-      {amountPaisa > 0 && sharedBy.length > 0 && (
-        <Text style={styles.preview}>Each person pays {formatRs(perPerson)}</Text>
-      )}
+      {!!preview && <Text style={styles.preview}>{preview}</Text>}
 
       {!!error && <Text style={styles.error}>{error}</Text>}
 

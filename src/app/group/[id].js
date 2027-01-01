@@ -1,16 +1,16 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
-import { Stack, useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
-import PrimaryButton from '../../components/PrimaryButton';
-import EmptyState from '../../components/EmptyState';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import BalanceBadge from '../../components/BalanceBadge';
+import EmptyState from '../../components/EmptyState';
+import ErrorState from '../../components/ErrorState';
 import InputModal from '../../components/InputModal';
 import Loading from '../../components/Loading';
-import ErrorState from '../../components/ErrorState';
-import { colors } from '../../theme';
-import { supabase } from '../../lib/supabase';
+import PrimaryButton from '../../components/PrimaryButton';
 import { useAuth } from '../../context/AuthContext';
 import { fetchGroupData, nameOf } from '../../lib/groupData';
+import { supabase } from '../../lib/supabase';
+import { colors } from '../../theme';
 import { computeBalances, formatRs } from '../../utils/settlement';
 
 const TABS = ['Expenses', 'Balances', 'Members'];
@@ -26,6 +26,8 @@ export default function GroupDetailsScreen() {
   const [tab, setTab] = useState('Expenses');
   const [showAdd, setShowAdd] = useState(false);
   const [error, setError] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -88,7 +90,18 @@ export default function GroupDetailsScreen() {
   const balances = computeBalances(memberIds, expenses, settlements);
   const total = expenses.reduce((sum, e) => sum + e.amount, 0);
   const isCreator = group.created_by === userId;
-
+  
+    const handleDeleteGroup = async () => {
+    const { data: deleted, error: removeError } = await supabase
+      .from('groups')
+      .delete()
+      .eq('id', id)
+      .select();
+    if (removeError || !deleted.length) {
+      return setDeleteError('Could not delete the group. Try again.');
+    }
+    router.replace('/groups');
+  };
   const handleAddMember = async (email) => {
     const clean = email.trim().toLowerCase();
     if (!clean) return setError('Please enter an email.');
@@ -205,6 +218,36 @@ export default function GroupDetailsScreen() {
                 }}
                 style={{ marginTop: 8 }}
               />
+            )}
+                        {isCreator && !confirmDelete && (
+              <PrimaryButton
+                title="Delete Group"
+                onPress={() => setConfirmDelete(true)}
+                style={{ marginTop: 24, backgroundColor: colors.red }}
+              />
+            )}
+            {isCreator && confirmDelete && (
+              <View style={{ marginTop: 24 }}>
+                <Text style={{ color: colors.text, textAlign: 'center' }}>
+                  {Object.values(balances).some((b) => b !== 0)
+                    ? 'Some balances are not settled. '
+                    : ''}
+                  Delete this group and all its expenses? This cannot be undone.
+                </Text>
+                {!!deleteError && (
+                  <Text style={{ color: colors.red, marginTop: 8 }}>{deleteError}</Text>
+                )}
+                <PrimaryButton
+                  title="Yes, Delete"
+                  onPress={handleDeleteGroup}
+                  style={{ marginTop: 12, backgroundColor: colors.red }}
+                />
+                <PrimaryButton
+                  title="Cancel"
+                  onPress={() => setConfirmDelete(false)}
+                  style={{ marginTop: 8 }}
+                />
+              </View>
             )}
           </>
         )}

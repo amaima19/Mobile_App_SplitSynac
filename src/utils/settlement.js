@@ -60,6 +60,7 @@ export function computeSettlements(balances) {
 }
 
 // paisa -> "Rs 1,200"
-export function formatRs(paisa) {
-  return 'Rs ' + (Math.abs(paisa) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
+// rupees -> "Rs 1,200"
+export function formatRs(rupees) {
+  return 'Rs ' + Math.abs(rupees).toLocaleString('en-US');
 }
